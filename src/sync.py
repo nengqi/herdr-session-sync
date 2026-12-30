@@ -652,10 +652,33 @@ def resolve_title_from_foreground_process(pane_id: str, cwd: str = "", pane_name
     return None, None
 
 
+# While a subagent is open, the task list under the prompt marks the main session as not selected
+# ("◯ main" instead of "⏺ main") and an empty prompt reads "Message @<agent>…". The bar itself is
+# no help for a subagent without a registered name: it shows the task description, with no "@".
+SUBAGENT_LIST_RE = re.compile(r"^\s*(?:❯\s*)?◯ main(?:\s|$)")
+SUBAGENT_PROMPT_RE = re.compile(r"^\s*❯\s*Message @\S")
+RULE_RE = re.compile(r"^\s*─{3,}")
+
+
+def is_subagent_view(lines: list[str]) -> bool:
+    """True when the prompt at the bottom of the screen belongs to an open subagent.
+
+    Only the prompt box and what is under it count, so conversation text quoting either marker
+    does not match.
+    """
+    rules = [i for i, line in enumerate(lines) if RULE_RE.match(line)][-2:]
+    if len(rules) < 2:
+        return False
+    top, bottom = rules
+    return (any(SUBAGENT_PROMPT_RE.match(line) for line in lines[top + 1:bottom])
+            or any(SUBAGENT_LIST_RE.match(line) for line in lines[bottom + 1:]))
+
+
 def extract_title_from_screen(pane_id: str) -> str | None:
     """Inspects the live visible terminal buffer to extract the active Claude Code session title
 
     rendered in the readline bar: ──── <Title> ─
+    Returns "@subagent" when a subagent is open, whatever its bar says.
     """
     try:
         res = herdr_rpc("pane.read", {"pane_id": pane_id, "source": "recent", "lines": 25})
@@ -664,10 +687,15 @@ def extract_title_from_screen(pane_id: str) -> str | None:
         text = res.get("result", {}).get("read", {}).get("text", "")
         if not text:
             return None
-        for line in reversed(text.splitlines()):
+        lines = text.splitlines()
+        if is_subagent_view(lines):
+            return "@subagent"
+        for line in reversed(lines):
             m = re.search(r"[─\─\—\-]{3,}\s*(.+?)\s*[─\─\—\-]+$", line)
             if m:
-                candidate = m.group(1).strip()
+                # A long draft scrolls: "↑ 3 more" sits on the bar before the title, "↓ 2 more"
+                # on the rule below the prompt.
+                candidate = re.sub(r"^[↑↓] \d+ more(?=\s|$)", "", m.group(1).strip()).strip(" ─")
                 if candidate and set(candidate).issubset({'-', '─', '—'}):
                     continue
                 ignored_keywords = {
@@ -1072,8 +1100,8 @@ def sync_pane(pane: dict, state: StateManager, stamp_moshi: bool = True) -> bool
     # Reflects live in-session /rename or session title with 100% visual fidelity.
     screen_title = extract_title_from_screen(pane_id)
     if screen_title and screen_title.startswith("@"):
-        # Viewing a subagent (/subtask, or opening one from the task list) puts "@<name>" on the
-        # readline bar. The pane still hosts the parent session, so that is neither its name nor
+        # A subagent is open (/subtask, or picked from the task list), so the readline bar shows
+        # the subagent. The pane still hosts the parent session, so that is neither its name nor
         # a hint for which session it shows: leave everything as it was until the view closes.
         return False
     if screen_title:

@@ -1011,6 +1011,41 @@ class TestSyncTitle(unittest.TestCase):
             title = extract_title_from_screen("w1:p1")
             self.assertEqual(title, "Moshi")
 
+    def _title_on_screen(self, *lines):
+        from unittest.mock import patch
+        from sync import extract_title_from_screen
+
+        with patch("sync.herdr_rpc", return_value={"result": {"read": {"text": "\n".join(lines) + "\n"}}}):
+            return extract_title_from_screen("w1:p1")
+
+    def test_extract_title_from_screen_recognizes_open_subagent(self):
+        """An unnamed subagent puts its task description on the bar, without "@" (2.1.354)."""
+        rule = "─" * 40
+        status = ["  Opus  subview", "  ↑/↓ to select"]
+        # Empty prompt, list visible
+        self.assertEqual(self._title_on_screen(f"{rule} 慢慢数文件 ─", "❯ Message @Explore…", rule, *status,
+                                               "  ◯ main", "❯ ⏺ Explore  running"), "@subagent")
+        # A draft hides the placeholder; the list cursor may sit on main
+        self.assertEqual(self._title_on_screen(f"{rule} 慢慢数文件 ─", "❯ draft", rule, *status,
+                                               "❯ ◯ main", "  ⏺ Explore  running"), "@subagent")
+        # List hidden
+        self.assertEqual(self._title_on_screen(f"{rule} 慢慢数文件 ─", "❯ Message @Explore…", rule), "@subagent")
+
+    def test_extract_title_from_screen_main_view_with_task_list(self):
+        rule = "─" * 40
+        # Subagents are running, and the conversation quotes both markers, but main is open.
+        self.assertEqual(self._title_on_screen("  ◯ main", "❯ Message @Explore…", f"{rule} Main Session ─", "❯ ", rule,
+                                               "  ⏺ main", "  ◯ Explore  running"), "Main Session")
+
+    def test_extract_title_from_screen_skips_scrolled_draft_counters(self):
+        rule = "─" * 40
+        for top, bottom in (
+            (f"─── ↑ 3 more {rule} Main Session ─", rule),
+            (f"{rule} Main Session ─", f"─── ↓ 2 more {rule}"),
+            (f"─── ↑ 3 more {rule} Main Session ─", f"─── ↓ 2 more {rule}"),
+        ):
+            self.assertEqual(self._title_on_screen(top, "❯ draft", bottom, "  Opus"), "Main Session")
+
     def test_sync_pane_ignores_subagent_view_title(self):
         """Opening a subagent shows "@<name>" on the readline bar; the pane keeps its own name and
         binding while it is open, and follows the session title again once it closes."""
