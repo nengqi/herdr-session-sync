@@ -1011,6 +1011,39 @@ class TestSyncTitle(unittest.TestCase):
             title = extract_title_from_screen("w1:p1")
             self.assertEqual(title, "Moshi")
 
+    def test_sync_pane_ignores_subagent_view_title(self):
+        """Opening a subagent shows "@<name>" on the readline bar; the pane keeps its own name and
+        binding while it is open, and follows the session title again once it closes."""
+        from unittest.mock import patch, MagicMock
+        from sync import sync_pane, StateManager
+
+        rule = "\u2500" * 40
+        mock_pane = {"pane_id": "w1:p9", "label": "Main Session", "title": "Main Session",
+                     "agent_session": {"value": "aaaa1111-1111-1111-1111-111111111111"},
+                     "cwd": "/Users/bytedance"}
+        rpc_calls = []
+        bar = {"title": "@10min"}
+
+        def fake_herdr_rpc(method, params=None, timeout=1.5):
+            rpc_calls.append((method, params))
+            if method == "pane.read":
+                # An older bar carrying the real title is still in the scrollback.
+                text = f"{rule} Old Title \u2500\n{rule} {bar['title']} \u2500\n\u276f\n{rule}\n"
+                return {"result": {"read": {"text": text}}}
+            return {"result": {"ok": True}}
+
+        with patch("sync.resolve_title_from_foreground_process",
+                   return_value=("bbbb9999-9999-9999-9999-999999999999", "Main Session")) as mock_fg, \
+             patch("sync.is_valid_cc_session", return_value=True), \
+             patch("sync.herdr_rpc", side_effect=fake_herdr_rpc):
+            self.assertFalse(sync_pane(mock_pane, MagicMock(spec=StateManager), stamp_moshi=False))
+            mock_fg.assert_not_called()
+            self.assertEqual([m for m, _ in rpc_calls], ["pane.read"])
+
+            bar["title"] = "Renamed Session"
+            self.assertTrue(sync_pane(mock_pane, MagicMock(spec=StateManager), stamp_moshi=False))
+            self.assertEqual([p["label"] for m, p in rpc_calls if m == "pane.rename"], ["Renamed Session"])
+
     def test_reconcile_moshi_claude_sessions(self):
         """Moshi's resolveHerdrAgentSession scores claude-sessions/*.json by (herdrPane, herdrTabId).
         Viewer panes (`claude attach`) never write herdrPane into claude-sessions/*.json on their own,

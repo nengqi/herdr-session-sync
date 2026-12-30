@@ -1071,6 +1071,11 @@ def sync_pane(pane: dict, state: StateManager, stamp_moshi: bool = True) -> bool
     # Priority 1: Live screen readline bar title directly rendered by Claude Code (e.g. ──── 诊断-实验参数抓取 ─)
     # Reflects live in-session /rename or session title with 100% visual fidelity.
     screen_title = extract_title_from_screen(pane_id)
+    if screen_title and screen_title.startswith("@"):
+        # Viewing a subagent (/subtask, or opening one from the task list) puts "@<name>" on the
+        # readline bar. The pane still hosts the parent session, so that is neither its name nor
+        # a hint for which session it shows: leave everything as it was until the view closes.
+        return False
     if screen_title:
         target_title = screen_title
 
