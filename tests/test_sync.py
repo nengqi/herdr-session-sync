@@ -1034,7 +1034,8 @@ class TestSyncTitle(unittest.TestCase):
     def test_extract_title_from_screen_main_view_with_task_list(self):
         rule = "─" * 40
         # Subagents are running, and the conversation quotes both markers, but main is open.
-        self.assertEqual(self._title_on_screen("  ◯ main", "❯ Message @Explore…", f"{rule} Main Session ─", "❯ ", rule,
+        self.assertEqual(self._title_on_screen("  ◯ main", "❯ Message @Explore…", f"{rule} Main Session ─",
+                                               "❯ Message @bob about this", rule,
                                                "  ⏺ main", "  ◯ Explore  running"), "Main Session")
 
     def test_extract_title_from_screen_skips_scrolled_draft_counters(self):
@@ -1045,6 +1046,11 @@ class TestSyncTitle(unittest.TestCase):
             (f"─── ↑ 3 more {rule} Main Session ─", f"─── ↓ 2 more {rule}"),
         ):
             self.assertEqual(self._title_on_screen(top, "❯ draft", bottom, "  Opus"), "Main Session")
+
+    def test_extract_title_from_screen_drops_truncated_title(self):
+        """A narrow pane cuts the title; do not fall back to an older bar further up either."""
+        rule = "─" * 19
+        self.assertIsNone(self._title_on_screen(f"{rule} Old Title ─", "─── ↑ 34 more  Ma… ─", "  draft", rule))
 
     def test_sync_pane_ignores_subagent_view_title(self):
         """Opening a subagent shows "@<name>" on the readline bar; the pane keeps its own name and

@@ -656,7 +656,7 @@ def resolve_title_from_foreground_process(pane_id: str, cwd: str = "", pane_name
 # ("◯ main" instead of "⏺ main") and an empty prompt reads "Message @<agent>…". The bar itself is
 # no help for a subagent without a registered name: it shows the task description, with no "@".
 SUBAGENT_LIST_RE = re.compile(r"^\s*(?:❯\s*)?◯ main(?:\s|$)")
-SUBAGENT_PROMPT_RE = re.compile(r"^\s*❯\s*Message @\S")
+SUBAGENT_PROMPT_RE = re.compile(r"^\s*❯\s*Message @\S.*…\s*$")
 RULE_RE = re.compile(r"^\s*─{3,}")
 
 
@@ -696,6 +696,8 @@ def extract_title_from_screen(pane_id: str) -> str | None:
                 # A long draft scrolls: "↑ 3 more" sits on the bar before the title, "↓ 2 more"
                 # on the rule below the prompt.
                 candidate = re.sub(r"^[↑↓] \d+ more(?=\s|$)", "", m.group(1).strip()).strip(" ─")
+                if candidate.endswith("…"):
+                    return None  # cut short by a narrow pane: not the name, use the other sources
                 if candidate and set(candidate).issubset({'-', '─', '—'}):
                     continue
                 ignored_keywords = {
